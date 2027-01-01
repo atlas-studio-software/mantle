@@ -43,9 +43,14 @@ public sealed record UpdateMoment
     public double? UpSeconds { get; init; }
     /// Windows is shutting down, restarting or signing out.
     public bool? Ending { get; init; }
+    /// Windows' Smart App Control is on. Mantle's files are not signed, so Windows could start neither the new Mantle nor the old one
+    /// that setup puts back.
+    public bool? SmartControl { get; init; }
 
     public const double IdleFor = 2 * 60, ControllerFor = 5 * 60, TimerWithin = 5 * 60, UpFor = 10 * 60;
     public const int BatteryLeast = 30;
+    /// The one reason that does not pass by itself, in the setup's own words (installer/mantle.nsi).
+    public const string SmartControlOn = "Smart App Control is on in Windows, and it could stop the new Mantle from starting";
 
     /// <summary>The first reason not to install now, in plain words; null = go. <paramref name="asked"/>: somebody pressed "Update now",
     /// so only what would be lost or broken counts.</summary>
@@ -54,6 +59,7 @@ public sealed record UpdateMoment
         ArgumentNullException.ThrowIfNull(moment);
         var m = moment;
         if (m.Ending == true) return "Windows is shutting down or signing out";
+        if (m.SmartControl == true) return SmartControlOn;   // before what passes: a game ends, this stays
         if (Playing(m) is { } game) return game;
         if (m.Recording == true) return "the screen is being recorded, or a clip is being saved";
         if (!string.IsNullOrEmpty(m.HalfDone)) return m.HalfDone;
@@ -78,6 +84,7 @@ public sealed record UpdateMoment
         ArgumentNullException.ThrowIfNull(moment);
         if (asked) return WhyNot(moment, true);
         if (moment.Ending == true) return "Windows is shutting down or signing out";
+        if (moment.SmartControl == true) return SmartControlOn;
         return Playing(moment) ?? (moment.Metered == true ? "the internet connection is metered" : null);
     }
 
@@ -91,5 +98,6 @@ public sealed record UpdateMoment
         ("the microphone", Microphone is not null), ("sound", Sound is not null), ("timers", TimerSeconds is not null),
         ("half-done work", HalfDone is not null), ("the battery", OnBattery is false || (OnBattery is true && BatteryPercent is not null)),
         ("a metered connection", Metered is not null), ("how long Mantle runs", UpSeconds is not null), ("the end of the session", Ending is not null),
+        ("Smart App Control", SmartControl is not null),
     }.Where(f => !f.Known).Select(f => f.Name).ToArray();
 }

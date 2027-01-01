@@ -64,6 +64,9 @@ public static class MomentFacts
     public static (bool? On, int? Percent) Battery(byte line, byte flag, byte percent)
         => flag != 255 && (flag & 128) != 0 ? (false, null) : (line switch { 0 => true, 1 => false, _ => null }, percent <= 100 ? percent : null);
 
+    /// Smart App Control's state in the registry: 1 = on. 0 = off, 2 = it only watches and stops nothing, no value = a Windows without it.
+    public static bool? SmartControl(object? state) => state switch { null => false, int n => n == 1, _ => null };
+
     /// One yes is a yes; a no needs every one of them.
     public static bool? Any(params ReadOnlySpan<bool?> facts)
     {

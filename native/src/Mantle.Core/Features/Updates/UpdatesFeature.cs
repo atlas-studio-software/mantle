@@ -372,7 +372,10 @@ public sealed class UpdatesFeature : IFeature
     bool Can(UpdateView v) => _install is not null && v.Status == UpdateStatus.Available && _release?.Tag == v.Tag && ByHand(v) is null;
     bool Itself(UpdateView v) => _auto && Can(v);
 
-    UpdateRoad Road(UpdateView v) => new(Can(v), _auto, _install is not null && v.Tag is { } tag ? _fails.GivenUp(tag) : null, Overdue && _readyTag == v.Tag);
+    UpdateRoad Road(UpdateView v) => new(Can(v), _auto, _install is not null && v.Tag is { } tag ? _fails.GivenUp(tag) : null, Overdue && _readyTag == v.Tag, Held(v));
+
+    /// What keeps this release from being installed until somebody changes it in Windows.
+    string? Held(UpdateView v) => _install?.State is { Why: UpdateMoment.SmartControlOn } s && s.Tag == v.Tag ? s.Why : null;
 
     /// What a look found, put to work: Mantle installs it, or a card asks.
     void Act(UpdateView v, bool asked)
@@ -401,7 +404,7 @@ public sealed class UpdatesFeature : IFeature
                 await Remember();
                 Tell();
             }
-            if (_stopped || !_install.PutOff || _timer is null) return;
+            if (_stopped || !_install.PutOff || _timer is null || _install.State.Why == UpdateMoment.SmartControlOn) return;   // that one does not pass soon: the next check is early enough
             _held = true;   // after a game it is asked for again at once
             if (_due - Now > UpdatePace.Retry) Arm(UpdatePace.Retry);
         }

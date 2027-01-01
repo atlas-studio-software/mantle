@@ -208,6 +208,8 @@ public class AboutPageTests
     static string Installs(string view, string install = "", bool enabled = true, bool auto = true, string off = "null") => Update(view, enabled, off: off).TrimEnd()[..^1]
         + ",\"install\":{\"can\":true,\"auto\":" + (auto ? "true" : "false") + (install.Length > 0 ? "," + install : "") + "}}";
 
+    const string ByHand = ". You can install it by hand from the release page";
+
     [Theory]
     [InlineData(true, """ "step":"none" """, "Mantle installs it when nobody is using the PC")]
     [InlineData(false, """ "step":"none" """, "Press Update now to install it")]
@@ -216,6 +218,9 @@ public class AboutPageTests
     [InlineData(true, """ "step":"ready" """, "Downloaded. Mantle installs it when nobody is using the PC")]
     [InlineData(true, """ "step":"ready","reason":"sound is playing" """, "Downloaded. It waits: sound is playing")]
     [InlineData(false, """ "step":"ready" """, "Downloaded. Press Update now to install it")]
+    [InlineData(true, " \"step\":\"none\",\"reason\":\"" + UpdateMoment.SmartControlOn + "\"", "It waits: " + UpdateMoment.SmartControlOn + ByHand)]
+    [InlineData(true, " \"step\":\"ready\",\"reason\":\"" + UpdateMoment.SmartControlOn + "\"", "Downloaded. It waits: " + UpdateMoment.SmartControlOn + ByHand)]
+    [InlineData(false, " \"step\":\"none\",\"reason\":\"" + UpdateMoment.SmartControlOn + "\"", UpdateMoment.SmartControlOn + ByHand)]
     public void The_offer_says_where_the_update_stands(bool auto, string install, string help)
     {
         var road = Pc().Answer("updates.state", Installs(Newer, install, auto: auto)).Answer("updates.update", """{"ok":true,"tag":"v0.3.0"}""");

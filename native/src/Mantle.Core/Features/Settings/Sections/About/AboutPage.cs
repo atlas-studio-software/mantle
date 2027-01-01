@@ -157,6 +157,8 @@ public static class AboutPage
         var look = new Look { Label = label, Text = "Update now", Working = "Updating…" };
         if (step == "starting") return look with { Text = "Updating…", Disabled = true, Help = "The installer is starting. Mantle closes and starts again" };
         if (u.Yes("install.finishing")) look = look with { Disabled = true, Reason = Say.Cap(UpdatesFeature.Unfinished) };
+        if (why == UpdateMoment.SmartControlOn)
+            return look with { Help = (step == "ready" ? "Downloaded. " : "") + (auto ? "It waits: " : "") + why + ". You can install it by hand from the release page" };
         return look with
         {
             Help = step switch

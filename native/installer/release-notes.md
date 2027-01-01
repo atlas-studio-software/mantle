@@ -1,41 +1,37 @@
-**Mantle 0.2.0 is a new program.** Mantle is now a native Windows app, written in C# with WinUI 3. It no longer uses Electron. It has the same parts as 0.1.1: the bar, the launcher, the desktop, notifications, Task Manager, Files, Settings and the rest.
+**Mantle 0.2.1 fixes what turned up in the first days of 0.2.0.** There are no new features in it.
 
 > **At your own risk.** Mantle takes over parts of the Windows shell (the taskbar, the Win key, Alt+Tab, notification banners, the desktop). Know how to get Windows back before you start it: see below.
 
-## Update from 0.1.1
+## Already on 0.2.0?
+
+You don't have to do anything. Mantle downloads 0.2.1 and installs it once nobody has used the PC for 2 minutes and, as far as it can tell, no game, call, recording or sound is on. To have it right away: Settings > About Mantle > **Update now**.
+
+Is **Smart App Control** on in Windows (Windows Security > App & browser control)? Then 0.2.1 is not installed by itself and your Mantle stays as it is, because Windows could stop the new one from starting. You can still run `Mantle-Setup.exe` from below by hand: it asks first, and Windows can block it.
+
+## Fixed
+
+- **The Win key.** Over another app, the launcher could open and close again by itself, or open without the keyboard, so what you typed went to the app behind it. It now takes the keyboard as it opens and asks for it again if something else takes it. A click next to it still closes it.
+- **Video wallpapers use less memory.** A video wallpaper that has stood still for a minute, for example because a window covers it, is let go and later goes on where it was. In our test with a 4K video, Mantle went from about 430 MB to about 90 MB.
+- **A slow memory leak is gone.** Mantle's helper program kept a little memory every time it looked at the tray icons, so it grew for as long as the PC stayed on.
+- **The Windows taskbar comes back as it was.** If Mantle's helper program had crashed and restarted, Windows' taskbar could stay on auto-hide after you quit Mantle.
+- **Full height again after Windows Explorer restarts.** Windows' taskbar kept its strip of the screen then, so maximised windows stopped short of the bottom.
+- **The tray menu does what you picked.** If Mantle's status changed while the menu was open, a click could do nothing, or run the row next to it.
+- **A new song no longer makes the bar stutter** while its picture is loaded.
+- **Less work while the PC is locked** or its screen is off: Mantle looks for new notifications every 2 seconds then, instead of ten times a second.
+- **No update that Windows might not let start.** While Smart App Control is on in Windows, Mantle no longer installs an update by itself. Settings > About Mantle says so.
+
+## New here, or still on 0.1.1?
 
 1. Download `Mantle-Setup.exe` below and run it. You don't have to uninstall 0.1.1 first.
-2. **The file is not code-signed.** Windows SmartScreen says "Windows protected your PC": choose **More info**, then **Run anyway**.
-3. The setup asks the old Mantle to put Windows back and quit, checks that Windows is back, and then replaces it. If it can't confirm that, it replaces nothing and says why.
+2. **The file is not code-signed.** Windows SmartScreen says "Windows protected your PC": choose **More info**, then **Run anyway**. If **Smart App Control** is on (Windows Security > App & browser control), Windows can block the file without offering that choice.
+3. If 0.1.1 is there, the setup asks it to put Windows back and quit, checks that Windows is back, and then replaces it. If it can't confirm that, it replaces nothing and says why.
 
-If 0.1.1 started when you signed in, 0.2.0 does too. Mantle doesn't ask its first-start question again if you already said yes to it.
-
-**Running Mantle from a `git clone`?** `npm run live` in a clone still starts the older Electron version. For the new one, run `npm run autostart:remove` and `npm run quit` in the clone, then run the setup. The new Mantle does not update a clone.
-
-## What carries over
-
-Your notes, wallpapers, theme, feature switches and settings, pinned clipboard items, Google Calendar sign-in, saved ping tests, and Task Manager's app history.
-
-## What starts afresh
-
-- Desktop widgets show again. If you had switched them off, switch them off once more.
-- Task Manager's columns, sorting and graph choices.
-- Whatever a web wallpaper saved for itself, such as a score. The settings you made in the Wallpapers window stay.
-- Clipboard items you didn't pin. They are only ever kept in memory.
-
-## What works differently
-
-- **Game mode is new.** It knows games from a list you can add to, and for each game you can choose a power mode. It changes nothing until you choose. It no longer slows other apps, frees memory, lifts Energy saver or closes Spotify when a game starts.
-- **Updates install by themselves.** Mantle downloads a new version and installs it once nobody has used the PC for 2 minutes and, as far as it can tell, no game, call, recording or sound is on. It checks the file against the size and SHA-256 that GitHub lists for the release, and it downloads nothing on a metered connection. If the new version doesn't start, the old one is put back. **Update now** installs it right away, and **Install updates by itself** in Settings > About Mantle turns this off. Only a Mantle that `Mantle-Setup.exe` installed updates itself.
+What changed between 0.1.1 and 0.2, what carries over and how to go back: see the [0.2.0 notes](https://github.com/atlas-studio-software/mantle/releases/tag/v0.2.0).
 
 ## Getting Windows back
 
 - Press **Ctrl+Alt+Shift+Backspace**, or choose **Quit Mantle** in the tray menu.
 - If the taskbar stays hidden: Start > All apps > Mantle > **Restore Windows taskbar**.
 - Last resort: Ctrl+Shift+Esc, select Windows Explorer, Restart.
-
-## Going back to 0.1.1
-
-Uninstall Mantle in Settings > Apps > Installed apps, then run [0.1.1's `Mantle-Setup.exe`](https://github.com/atlas-studio-software/mantle/releases/tag/v0.1.1). Uninstalling keeps your settings in `%APPDATA%\mantle`. Mantle 0.1.1 will tell you that 0.2.0 is out; choose **Later**, or switch off **Check for Mantle updates**.
 
 [README](https://github.com/atlas-studio-software/mantle#readme) · [Privacy](https://github.com/atlas-studio-software/mantle#privacy) · [Code signing policy](https://github.com/atlas-studio-software/mantle#code-signing-policy)

@@ -1,6 +1,6 @@
 # Lane n-updates: a new Mantle is out, and Mantle installs it
 
-Ledger: `ship.md` UPD-001..075, PKG-009, PKG-021; `settings-mantle.md` SETM-112; `launch.md` TST-115..123. No window or
+Ledger: `ship.md` UPD-001..077, PKG-009, PKG-021; `settings-mantle.md` SETM-112; `launch.md` TST-115..123. No window or
 browser was opened, nothing was downloaded and no request left the PC while this was built.
 
 ## What it does now
@@ -12,6 +12,7 @@ browser was opened, nothing was downloaded and no request left the PC while this
 - **The switch.** `updates.auto`, "Install updates by itself", on until somebody turns it off. Off: nothing is downloaded by
   itself and the banner offers the release. `updates.update` ("Update now") minds only a game or something full screen, a
   recording, half-done work and the end of the session.
+- **Smart App Control.** While it is on in Windows no update is fetched or started, asked or not (`UpdateMoment.SmartControl`); the setup refuses one too.
 - **The way back.** The setup keeps the old copy and gives the new one 180 s to write `up-<id>`. No sign: Windows is put back,
   then the old copy, and it is started. The next start reads `result-<id>.txt` (`UpdateAfter`) and says what happened.
 - **Giving up.** `UpdateFails`: a version that did not start once, or failed three times another way, is not tried by itself again.

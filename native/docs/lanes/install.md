@@ -30,6 +30,7 @@
 ## The setup
 
 - One click, for this user, no administrator prompt, into `%LOCALAPPDATA%\Programs\Mantle`. People see "Mantle"; the program file stays `MantleNative.exe`.
+- First of all it looks at Windows' Smart App Control, which can stop unsigned files. On: an update is refused before Mantle is closed (exit code 3, so that Mantle runs on), and a setup by hand asks whether to go on. A silent setup that is no update goes on.
 - The new files are unpacked beside the old ones and the folders are then renamed. A full disk or a file in use leaves the old copy whole.
 - A silent run starts nothing. Exit codes: 0 done, 2 stopped by NSIS, 3 refused and nothing replaced.
 - After a refusal Mantle stays closed, because it was already asked to quit. The box says so.
@@ -52,7 +53,7 @@ electron-builder also keeps a copy of its installer in `%LOCALAPPDATA%\mantle-up
 
 `native/VERSION` is read by the program, the setup and the Apps entry; no other file types a number. A build that was given no version says it is a development build.
 
-**The first native release needs a higher number than the public Electron release, 0.1.1.** Both live in the same repository. A lower or equal number would make native's update check offer the Electron installer as an "update". The file says 0.2.0.
+**The first native release needs a higher number than the public Electron release, 0.1.1.** Both live in the same repository. A lower or equal number would make native's update check offer the Electron installer as an "update". The file says 0.2.1.
 
 ## The cloud run
 

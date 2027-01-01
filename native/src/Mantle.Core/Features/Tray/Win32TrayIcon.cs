@@ -24,7 +24,7 @@ public sealed class Win32TrayIcon : ITrayIcon
     const uint NIF_MESSAGE = 0x1, NIF_ICON = 0x2, NIF_TIP = 0x4, NIF_INFO = 0x10, NIF_SHOWTIP = 0x80;
     const uint NIIF_INFO = 0x1, NIIF_WARNING = 0x2, NIIF_NOSOUND = 0x10;
     const uint MF_STRING = 0, MF_GRAYED = 0x1, MF_CHECKED = 0x8, MF_POPUP = 0x10, MF_SEPARATOR = 0x800;
-    const uint TPM_RIGHTBUTTON = 0x2;
+    const uint TPM_RIGHTBUTTON = 0x2, TPM_RETURNCMD = 0x100;
     const uint WS_POPUP = 0x80000000, WS_EX_TOOLWINDOW = 0x80;
     const int FirstId = 1000, SM_CXSMICON = 49;
     const uint IconId = 1;
@@ -237,7 +237,10 @@ public sealed class Win32TrayIcon : ITrayIcon
         try
         {
             SetForegroundWindow(_hwnd);   // without it the menu does not close on a click elsewhere
-            TrackPopupMenuEx(_menu, TPM_RIGHTBUTTON, x, y, _hwnd, IntPtr.Zero);
+            // The pick comes back from the call and is looked up here, in the rows the menu was opened with. Sent as WM_COMMAND it
+            // would be read only after the rebuild below, where its number can stand for another row.
+            var id = TrackPopupMenuEx(_menu, TPM_RIGHTBUTTON | TPM_RETURNCMD, x, y, _hwnd, IntPtr.Zero);
+            if (id != 0) Pick(id);   // 0: closed without a pick
             PostMessageW(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero);
         }
         finally
@@ -246,6 +249,14 @@ public sealed class Win32TrayIcon : ITrayIcon
             if (_closeAfterMenu) PostMessageW(_hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
             else if (_pendingMenu != null) { var m = _pendingMenu; _pendingMenu = null; BuildMenu(m); }
         }
+    }
+
+    void Pick(int id)
+    {
+        var i = id - FirstId;
+        if (i < 0 || i >= _ids.Count) { _log($"tray: a pick in the menu has no row behind it (number {i} of {_ids.Count}); nothing was done"); return; }
+        var item = _ids[i];
+        _post(() => Chosen?.Invoke(item));
     }
 
     IntPtr WndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
@@ -260,16 +271,7 @@ public sealed class Win32TrayIcon : ITrayIcon
                     Show((short)((long)wParam & 0xFFFF), (short)(((long)wParam >> 16) & 0xFFFF));
                 return IntPtr.Zero;
             }
-            if (msg == WM_COMMAND)
-            {
-                var i = (int)((long)wParam & 0xFFFF) - FirstId;
-                if (i >= 0 && i < _ids.Count)
-                {
-                    var item = _ids[i];
-                    _post(() => Chosen?.Invoke(item));
-                }
-                return IntPtr.Zero;
-            }
+            if (msg == WM_COMMAND) { Pick((int)((long)wParam & 0xFFFF)); return IntPtr.Zero; }
             if (msg == _taskbarCreated && _taskbarCreated != 0)
             {
                 _added = false;
@@ -399,7 +401,7 @@ public sealed class Win32TrayIcon : ITrayIcon
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool AppendMenuW(IntPtr menu, uint flags, UIntPtr id, string? text);
     [DllImport("user32.dll")] static extern bool DestroyMenu(IntPtr menu);
     [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr menu);
-    [DllImport("user32.dll")] static extern bool TrackPopupMenuEx(IntPtr menu, uint flags, int x, int y, IntPtr hwnd, IntPtr tpm);
+    [DllImport("user32.dll")] static extern int TrackPopupMenuEx(IntPtr menu, uint flags, int x, int y, IntPtr hwnd, IntPtr tpm);
     [DllImport("user32.dll")] static extern bool EndMenu();
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);

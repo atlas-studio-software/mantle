@@ -402,6 +402,23 @@ Function .onInstFailed
 FunctionEnd
 
 Section "Mantle" SEC_MANTLE
+  ; Before anything is closed or changed: with Smart App Control on, Windows may start neither the new Mantle nor the old one that is
+  ; put back. 1 = on; 2 only watches and stops nothing; no value = a Windows without it. An update is refused here and not only in
+  ; Mantle, because 0.2.0 starts this setup and does not know of it. The running Mantle is not closed, so none is started either.
+  ReadRegDWORD $R0 HKLM "SYSTEM\CurrentControlSet\Control\CI\Policy" "VerifiedAndReputablePolicyState"
+  ${If} $R0 = 1
+    ${If} $UpdateId != ""
+      StrCpy $Result "refused: Smart App Control is on in Windows, and it could stop the new Mantle from starting"
+      Call writeResult
+      SetErrorLevel 3
+      Quit
+    ${EndIf}
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "Smart App Control is on in Windows. Mantle is not signed, so Windows can stop it from starting, also when an older Mantle works now.$\r$\n$\r$\nInstall Mantle ${VERSION} anyway? If you choose No, nothing is changed." /SD IDYES IDYES smartGoesOn
+    SetErrorLevel 3
+    Quit
+    smartGoesOn:
+  ${EndIf}
+
   ; An update runs with nobody at the PC, and a PC asleep in the middle has no Mantle: it stays awake, with the screen on,
   ; until writeResult (ES_CONTINUOUS, ES_SYSTEM_REQUIRED and ES_DISPLAY_REQUIRED; Windows drops it too when this program ends).
   ${If} $UpdateId != ""

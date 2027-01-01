@@ -51,7 +51,7 @@
   </edit>
   <edit file="Program.cs">
     <find>ReportDpi();</find>
-    <replace>ReportDpi(); GameMode.WarmScan(); Desktops.Warm();</replace>
+    <replace>ReportDpi(); ShellState.SayLeftNote(); GameMode.WarmScan(); Desktops.Warm();</replace>
   </edit>
   <!-- A dialog belongs to its window whatever its style. GetAncestor(GA_ROOTOWNER) follows the owner only of a window with the
        pop-up style; a Windows Forms dialog has an owner without it and counted as a stranger: raising its window was called
@@ -258,5 +258,121 @@
     interface IUiaRequest { void AddProperty(int id); }
 
     static bool HasSystemTile(AutomationElementCollection found) {</replace>
+  </edit>
+  <!-- A helper that is ended while Mantle lives leaves Windows' taskbar on auto-hide, and the next helper read that as the
+       state before Mantle: nothing was given back, for good. A starting helper now reads the note the helper before it left
+       (the state file, before its own first write). Only when that note says Mantle turned auto-hide on and never gave it
+       back, and the taskbar is on auto-hide now, its original is this helper's original too. In every other case, and with
+       the passive switch, all is as before: a taskbar its owner keeps on auto-hide is never made visible. -->
+  <edit file="State.cs">
+    <find>_origWorkArea = WorkArea.Original;</find>
+    <replace>_origWorkArea = WorkArea.Original;
+      TakeLeftNote();</replace>
+  </edit>
+  <edit file="State.cs">
+    <find>public static void SetAutohideChanged(bool changed) {</find>
+    <replace>internal sealed class LeftNote {
+      public bool Adopt;            // the taskbar's auto-hide is Mantle's own
+      public int AbmState;          // the state before Mantle (only with Adopt)
+      public bool HasWorkArea;
+      public Win32.RECT WorkArea;   // the work area before Mantle (only with HasWorkArea)
+      public string Level, Line;    // what the log says; null = nothing to say
+    }
+
+    static LeftNote _left;
+
+    /// The rule, without Windows: the old note's text (null = there is none) and the taskbar's state now.
+    internal static LeftNote ReadLeftNote(string text, int stateNow, bool passive) {
+      var r = new LeftNote();
+      if (passive || text == null) return r;
+      Dictionary&lt;string, object&gt; note = null;
+      try { note = Json.Parse(text) as Dictionary&lt;string, object&gt;; } catch (FormatException) { }
+      if (note == null) return Odd(r, "could not be read");
+      object v;
+      var changed = Json.TryGet(note, "changed", out v) ? v as Dictionary&lt;string, object&gt; : null;
+      var original = Json.TryGet(note, "original", out v) ? v as Dictionary&lt;string, object&gt; : null;
+      object autohide = null, restored = null;
+      if (changed != null) Json.TryGet(changed, "autohide", out autohide);
+      Json.TryGet(note, "restored", out restored);
+      if (original == null || !(autohide is bool) || !(restored is bool)) return Odd(r, "is not complete");
+      if (!(bool)autohide || (bool)restored || !Taskbar.IsAutohide(stateNow)) return r;
+      int state;
+      if (!Json.TryGet(original, "abmState", out v) || !Whole(v, 0, 3, out state) || Taskbar.IsAutohide(state))
+        return Odd(r, "has no usable taskbar state");
+      r.Adopt = true;
+      r.AbmState = state;
+      r.Level = "info";
+      r.Line = "the taskbar's auto-hide was set by the helper before this one; the state before Mantle was " +
+               state.ToString(CultureInfo.InvariantCulture) + ", and that is what will be put back";
+      var area = Json.TryGet(original, "workarea", out v) ? v as List&lt;object&gt; : null;
+      int left, top, right, bottom;
+      if (area != null &amp;&amp; area.Count == 4 &amp;&amp; Whole(area[0], -100000, 100000, out left) &amp;&amp; Whole(area[1], -100000, 100000, out top) &amp;&amp;
+          Whole(area[2], -100000, 100000, out right) &amp;&amp; Whole(area[3], -100000, 100000, out bottom) &amp;&amp; right &gt; left &amp;&amp; bottom &gt; top) {
+        r.HasWorkArea = true;
+        r.WorkArea.left = left; r.WorkArea.top = top; r.WorkArea.right = right; r.WorkArea.bottom = bottom;
+      }
+      return r;
+    }
+
+    static LeftNote Odd(LeftNote r, string why) {
+      r.Level = "warn";
+      r.Line = "the note of the helper before this one " + why + "; the taskbar as it is now counts as the original";
+      return r;
+    }
+
+    static bool Whole(object v, int min, int max, out int n) {
+      n = 0;
+      if (!(v is double)) return false;
+      double d = (double)v;
+      if (!(d &gt;= min &amp;&amp; d &lt;= max) || d != Math.Floor(d)) return false;
+      n = (int)d;
+      return true;
+    }
+
+    /// Before this helper's first Write, so the note on the disk is still the old one. Sets the fields only, writes nothing.
+    static void TakeLeftNote() {
+      if (!_enabled || Program.Passive) return;
+      string text = null;
+      try { if (File.Exists(_path)) text = File.ReadAllText(_path, Encoding.UTF8); }
+      catch (Exception) { text = ""; }   // there, but not readable: said as such
+      _left = ReadLeftNote(text, Taskbar.OriginalState, Program.Passive);
+      if (!_left.Adopt) return;
+      Taskbar.Adopt(_left.AbmState);
+      lock (_lock) {
+        _origAbmState = _left.AbmState;
+        if (_left.HasWorkArea) _origWorkArea = _left.WorkArea;
+        _autohideChanged = true;
+      }
+    }
+
+    /// After the ready line, which is always the first.
+    internal static void SayLeftNote() {
+      if (_left != null &amp;&amp; _left.Line != null) Program.EmitLog(_left.Level, _left.Line);
+    }
+
+    public static void SetAutohideChanged(bool changed) {</replace>
+  </edit>
+  <edit file="Taskbar.cs">
+    <find>public static bool IsAutohide(int state) { return (state &amp; Win32.ABS_AUTOHIDE) != 0; }</find>
+    <replace>public static bool IsAutohide(int state) { return (state &amp; Win32.ABS_AUTOHIDE) != 0; }
+
+    /// The auto-hide found at startup is Mantle's own, set by the helper before this one (ShellState.TakeLeftNote).
+    internal static void Adopt(int original) {
+      OriginalState = original;
+      ChangedByUs = true;
+    }</replace>
+  </edit>
+  <!-- On auto-hide because of Mantle is not "was already": the app says from this whether the taskbar was visible before. -->
+  <edit file="Taskbar.cs">
+    <find>if (wasAutohide) {</find>
+    <replace>if (wasAutohide &amp;&amp; ChangedByUs) {
+        wasAutohide = false;
+        verified = true;
+        reason = "set by Mantle";
+        Program.Emit(Json.Obj("ev", "taskbar", "autohide", true, "reason", reason));
+        return null;
+      }
+
+      if (wasAutohide) {</replace>
   </edit>
 </edits>
