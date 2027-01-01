@@ -91,6 +91,72 @@ public class WallpaperPlayerTests
         Assert.IsTrue(Math.Abs(mid.R - mid.G) < 14 && Math.Abs(mid.G - mid.B) < 14, $"the still has the colours of the screen: {mid}");
     }
 
+    /// Held in the second half of a long movie, so its first colour on the screen would be a jump back to the start.
+    [TestMethod]
+    public void A_video_that_stands_still_is_let_go_and_comes_back_where_it_was_without_a_flash() => LetGoAndBack("letgo", false);
+
+    /// The same for one with changed colours, which Mantle draws itself: its picture has them too.
+    [TestMethod]
+    public void A_video_with_changed_colours_is_let_go_and_comes_back_with_them() => LetGoAndBack("letgo-colours", true);
+
+    void LetGoAndBack(string name, bool coloured)
+    {
+        byte[] movie = Walls.Movie(24000);
+        using var w = Walls.Up(name, ("v1", "video", "a.mp4", movie), ("p1", "picture", "b.png", Walls.Png(Green)));
+        string file = Path.Combine(w.Library, "v1", "a.mp4");
+        var at = w.Spot();
+        bool Free() { try { using var f = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None); return true; } catch (IOException) { return false; } }
+        int LetGos() => Regex.Matches(w.Log, "wallpaper v1: let go after 60 s standing still").Count;
+        int Backs() => Regex.Matches(w.Log, @"wallpaper v1: playing again \d+ ms after it was asked").Count;
+        if (coloured) w.Do("prop v1 brightness -40");
+        w.Do("set v1");
+        w.Is("video running v1 loaded 1", "the video is on the desktop");
+        Thread.Sleep(1500);
+        Color first = Walls.At(at);
+        if (!coloured) Assert.IsTrue(Walls.Near(first, Walls.MovieA), $"its first half first, the screen has {first}");
+        Assert.IsTrue(Host.Until(() => !Walls.Near(Walls.At(at), first, 30), 20000, 50), "its second half comes");
+        Thread.Sleep(2000);
+        w.Do("pause on");
+        w.Is("video paused v1 loaded 1", "it is held");
+        Thread.Sleep(500);
+        Color held = Walls.At(at);
+
+        // every colour the spot has from here on, as fast as it can be read
+        var other = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        string step = "held"; int reads = 0; bool stop = false;
+        var watch = new Thread(() => { while (!Volatile.Read(ref stop)) { Color c = Walls.At(at); reads++; if (!Walls.Near(c, held, 16)) other.Enqueue($"{step}: {c}"); Thread.Sleep(5); } }) { IsBackground = true };
+        watch.Start();
+        try
+        {
+            Assert.IsTrue(Host.Until(() => LetGos() == 1, 75000), "it is let go after its minute:\n" + w.Tail());
+            step = "let go";
+            Assert.IsTrue(Host.Until(Free, 5000), "nothing holds the file any more");
+            w.Is("video paused v1 loaded 1", "and it is still the wallpaper");
+            using (var jpg = new Bitmap(w.RoadFile(w.Do("still", 30000) + ".jpg")))
+                Assert.IsTrue(Walls.Near(jpg.GetPixel(jpg.Width / 2, jpg.Height / 2), held, 20), "a still taken now is of that frame, not of the first one");
+            step = "asked to play";
+            w.Do("pause off");
+            Assert.IsTrue(Host.Until(() => Backs() == 1, 20000), "it plays again:\n" + w.Tail());
+            step = "playing again";
+            Thread.Sleep(2500);                         // the picture is gone; the second half has some 7 s left
+        }
+        finally { Volatile.Write(ref stop, true); watch.Join(); }
+        TestContext.WriteLine($"{reads} readings of the spot, {other.Count} of another colour than {held}; " + Regex.Match(w.Log, @"wallpaper v1: playing again [^\r\n]*").Value);
+        Assert.AreEqual(0, other.Count, $"its colour {held} is there all the time, in {reads} readings:\n" + string.Join('\n', other.Take(20)));
+        Assert.IsTrue(Host.Until(() => !Walls.Near(Walls.At(at), held, 30), 20000, 50), "and it moves: its first half comes round");
+        Assert.AreEqual(1, Regex.Matches(w.Log, "wallpaper v1: loading").Count, "it was never loaded from the start:\n" + w.Tail());
+
+        // let go once more, and another one picked while it is
+        w.Do("pause on");
+        Assert.IsTrue(Host.Until(() => LetGos() == 2, 80000), "it is let go again:\n" + w.Tail());
+        w.Do("prop v1 fit contain");
+        Assert.IsTrue(Host.Until(() => w.Log.Contains("wallpaper v1: there again, standing still,"), 20000), "another fit is shown by the video itself:\n" + w.Tail());
+        w.Do("set p1");
+        w.Is("picture paused p1 loaded 1", "another wallpaper takes its place");
+        Walls.Sees(at, Green, "and is seen");
+        Assert.IsFalse(Regex.IsMatch(w.Log, @"wallpaper \w+: (error|note)"), "nothing broke:\n" + w.Tail());
+    }
+
     [TestMethod]
     public void In_a_rest_the_file_is_let_go_and_it_comes_back_after()
     {
