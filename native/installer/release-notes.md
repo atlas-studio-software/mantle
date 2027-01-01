@@ -6,6 +6,8 @@
 
 You don't have to do anything. Mantle downloads 0.2.1 and installs it once nobody has used the PC for 2 minutes and, as far as it can tell, no game, call, recording or sound is on. To have it right away: Settings > About Mantle > **Update now**.
 
+Is **Smart App Control** on in Windows (Windows Security > App & browser control)? Then 0.2.1 is not installed by itself and your Mantle stays as it is, because Windows could stop the new one from starting. You can still run `Mantle-Setup.exe` from below by hand: it asks first, and Windows can block it.
+
 ## Fixed
 
 - **The Win key.** Over another app, the launcher could open and close again by itself, or open without the keyboard, so what you typed went to the app behind it. It now takes the keyboard as it opens and asks for it again if something else takes it. A click next to it still closes it.
@@ -16,6 +18,7 @@ You don't have to do anything. Mantle downloads 0.2.1 and installs it once nobod
 - **The tray menu does what you picked.** If Mantle's status changed while the menu was open, a click could do nothing, or run the row next to it.
 - **A new song no longer makes the bar stutter** while its picture is loaded.
 - **Less work while the PC is locked** or its screen is off: Mantle looks for new notifications every 2 seconds then, instead of ten times a second.
+- **No update that Windows might not let start.** While Smart App Control is on in Windows, Mantle no longer installs an update by itself. Settings > About Mantle says so.
 
 ## New here, or still on 0.1.1?
 
