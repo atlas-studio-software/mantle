@@ -37,11 +37,16 @@ public sealed class UsageDays(TimeZoneInfo zone)
     public long HourStart(long t) => Ms(HourOf(Wall(t)));
     public int HourOfDay(long t) => Wall(t).Hour;
 
-    /// <summary>The next local hour boundary after t (never more than an hour on, never t itself).</summary>
+    /// <summary>The next moment the local clock starts an hour: what is left of the hour the clock shows, in real time, so a
+    /// half-hour zone and an hour that happens twice come out right (the old fallback stepped in whole UTC hours). Never t itself;
+    /// more than an hour on only where a half-hour clock change makes the hour itself longer.</summary>
     public long NextHour(long t)
     {
-        long n = Ms(HourOf(Wall(t)).AddHours(1));
-        return n > t && n - t <= Hour ? n : t - ((t % Hour + Hour) % Hour) + Hour;
+        var from = HourOf(Wall(t));
+        long n = t;
+        do n += Hour - Wall(n).TimeOfDay.Ticks % TimeSpan.TicksPerHour / TimeSpan.TicksPerMillisecond;
+        while (Wall(n) is var w && w != from && HourOf(w) == from);      // set back half an hour: still inside the same hour
+        return n;
     }
 
     /// <summary>The local date <paramref name="days"/> before t's date (negative = after).</summary>
