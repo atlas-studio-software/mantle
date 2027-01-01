@@ -17,7 +17,13 @@ New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 $script:passed = 0
 $script:failed = New-Object System.Collections.ArrayList
-function Check([string]$name, [bool]$ok, [string]$detail = '') {
+# $ok must be true/false (or a number, as a [bool] parameter takes); anything else is a harness bug, counted as a
+# FAIL with its type named, never a crash that loses the summary line.
+function Check([string]$name, $ok, [string]$detail = '') {
+  if (-not ($ok -is [bool] -or $ok -is [int] -or $ok -is [long])) {
+    $what = if ($null -eq $ok) { 'null' } else { $ok.GetType().Name }
+    $detail = "harness bug: the check got a $what, not true/false$(if ($detail) { "; $detail" })"; $ok = $false
+  }
   if ($ok) { $script:passed++; Write-Output "ok   $name" }
   else { [void]$script:failed.Add($name); Write-Output "FAIL $name$(if ($detail) { " -- $detail" })" }
 }
@@ -62,7 +68,7 @@ $prefix = $inst.ToLowerInvariant() + '\'
 function From-Install { @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.ToLowerInvariant().StartsWith($prefix) }) }
 function Wait-Gone([int]$seconds) {
   $end = (Get-Date).AddSeconds($seconds)
-  do { $left = From-Install; if ($left.Count -eq 0) { return $true }; Start-Sleep -Milliseconds 500 } while ((Get-Date) -lt $end)
+  do { $left = @(From-Install); if ($left.Count -eq 0) { return $true }; Start-Sleep -Milliseconds 500 } while ((Get-Date) -lt $end)
   return $false
 }
 function Kill-All { From-Install | ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force } catch { } } }
@@ -83,7 +89,8 @@ function Wait-LiveUp([long]$from, [int]$seconds = 150) {
     }
     Start-Sleep -Seconds 1
   } while ((Get-Date) -lt $end)
-  if (Test-Path -LiteralPath $log) { Write-Output '---- mantle.log (tail)'; Get-Content -LiteralPath $log -Tail 40 }
+  # Write-Host, not output: these lines must not become part of what the function returns
+  if (Test-Path -LiteralPath $log) { Write-Host '---- mantle.log (tail)'; Get-Content -LiteralPath $log -Tail 40 | ForEach-Object { Write-Host $_ } }
   return $false
 }
 function Find-Window([int]$procId, [int]$seconds) {
@@ -140,6 +147,13 @@ if (Test-Path -LiteralPath $rl) {
   $lnk = $sc.CreateShortcut($rl)
   Check 'the restore entry opens tools\restore-windows.cmd' ($lnk.TargetPath -ieq (Join-Path $app 'tools\restore-windows.cmd')) $lnk.TargetPath
 }
+$pb = Join-Path $menu 'Put back the previous Mantle version.lnk'
+Check 'Start menu: Mantle > Put back the previous Mantle version' (Test-Path -LiteralPath $pb)
+if (Test-Path -LiteralPath $pb) {
+  $lnk = $sc.CreateShortcut($pb)
+  Check 'the put-back entry opens tools\put-back-previous.cmd' ($lnk.TargetPath -ieq (Join-Path $app 'tools\put-back-previous.cmd')) $lnk.TargetPath
+}
+Check 'installed: tools\put-back-previous.ps1 and .cmd' ((Test-Path -LiteralPath (Join-Path $app 'tools\put-back-previous.ps1')) -and (Test-Path -LiteralPath (Join-Path $app 'tools\put-back-previous.cmd')))
 $un = Uninstall-Cmd
 Check 'Settings > Apps lists Mantle (per-user uninstall key)' ($null -ne $un -and $un.UninstallString -match 'Uninstall Mantle\.exe')
 # The name a person sees: the Apps entry's publisher and the file properties of Mantle.exe and Mantle-Setup.exe.
@@ -162,7 +176,7 @@ if ($Live) {
   $null = & schtasks.exe /Delete /TN Mantle /F 2>&1
   $ErrorActionPreference = 'Stop'
 }
-Check 'a silent install starts nothing' ((From-Install).Count -eq 0)
+Check 'a silent install starts nothing' (@(From-Install).Count -eq 0)
 Check 'installing registers no logon task' ($null -eq (Tasks))
 Check 'installing records no consent' (-not (Test-Path -LiteralPath $consent))
 Wait-Baseline 'after install'
@@ -314,12 +328,12 @@ Check 'uninstall: Windows was confirmed back before the files went' ($ul -match 
 Check 'uninstall: nothing runs' (Wait-Gone 20)
 Wait-Baseline 'after uninstall'
 Check 'uninstall: the program folder is gone' (-not (Test-Path -LiteralPath $exe) -and -not (Test-Path -LiteralPath $app))
-Check 'uninstall: both Start menu entries are gone' (-not (Test-Path -LiteralPath $menu))
+Check 'uninstall: the Start menu entries are gone' (-not (Test-Path -LiteralPath $menu))
 Check 'uninstall: Settings > Apps no longer lists Mantle' ($null -eq (Uninstall-Cmd))
 Check 'uninstall: no "Mantle" logon task' ($null -eq (Tasks))
 if ($Live) { Check 'uninstall: the profile (%APPDATA%\mantle) is kept' (Test-Path -LiteralPath $profileDir) }
 
-if ((From-Install).Count) { Kill-All }
+if (@(From-Install).Count) { Kill-All }
 Write-Output ''
 foreach ($f in $script:failed) { Write-Output "FAIL $f" }
 Write-Output "INSTALL TEST: $script:passed passed, $($script:failed.Count) failed"
