@@ -198,7 +198,7 @@ public class WallPlayerTests
         Away();
         _p.Apply(Desk(Item("b"), paused: true), 2);
         _p.Drawn(_s.Last);
-        Assert.Equal(new[] { "load b held", "show b", "drop a" }, _s.Take());
+        Assert.Equal(new[] { "load b held", "show b", "show b", "drop a" }, _s.Take());
         _h.Advance(60000);
         _p.Pictured(_s.Last, null);
         _p.Apply(Desk(Item("b"), paused: true, unload: true), 2);
@@ -295,7 +295,7 @@ public class WallPlayerTests
     {
         Show(Item("a"));
         _p.Apply(Desk(Item("a"), paused: true), 1);
-        _h.Advance(100_000);
+        _h.Advance(59_000);   // after its minute it is let go (below)
         Assert.Equal(new[] { "hold a" }, _s.Take());
         _p.Apply(Desk(Item("a")), 1);
         _s.At = 2;

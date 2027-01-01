@@ -149,7 +149,7 @@ public class WallpaperPlayerTests
         // let go once more, and another one picked while it is
         w.Do("pause on");
         Assert.IsTrue(Host.Until(() => LetGos() == 2, 80000), "it is let go again:\n" + w.Tail());
-        w.Do("prop v1 fit contain");
+        w.Do("prop v1 scaler 2");
         Assert.IsTrue(Host.Until(() => w.Log.Contains("wallpaper v1: there again, standing still,"), 20000), "another fit is shown by the video itself:\n" + w.Tail());
         w.Do("set p1");
         w.Is("picture paused p1 loaded 1", "another wallpaper takes its place");
