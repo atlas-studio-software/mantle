@@ -109,6 +109,11 @@
     <find>const int SlowPollMs = 5000; </find>
     <replace>const int AwayPollMs = 2000; internal static void Back() { _wake.Set(); } const int SlowPollMs = 5000; </replace>
   </edit>
+  <!-- a build without the notification centre (check.ps1's winrt and none) has no look to wake -->
+  <edit file="Notifications.cs">
+    <find>"so MANTLE_WINMD was not defined";</find>
+    <replace>"so MANTLE_WINMD was not defined"; internal static void Back() { }</replace>
+  </edit>
   <edit file="Notifications.cs">
     <find>          TryChangeEvent();</find>
     <replace>          TopbarStats.WatchAway(); TryChangeEvent();</replace>
