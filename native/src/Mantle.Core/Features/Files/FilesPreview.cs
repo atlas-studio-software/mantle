@@ -45,6 +45,9 @@ public static class FilesPreview
 
     static JsonObject None(string why) => new() { ["kind"] = "none", ["why"] = why };
 
+    /// <summary>What to say when a picture, a PDF or a film stopped because its file or drive went away. Null when it is the format's own fault.</summary>
+    public static string? Lost(Exception e) => FilesWords.Of(e) is var w && w is FilesWords.Gone or FilesWords.NoDrive or FilesWords.Unreachable ? $"it cannot be read: {w}" : null;
+
     /// <summary>Reads the disk: never call it on the host thread.</summary>
     public static JsonObject Of(string path)
     {

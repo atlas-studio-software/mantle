@@ -9,6 +9,7 @@ using Mantle.App.Shell.Levitate;
 using Mantle.App.Surfaces.Launcher;
 using Mantle.App.Surfaces.Player;
 using Mantle.App.Surfaces.TaskManagerWindow;
+using Mantle.Core.Features.Files;
 using Mantle.Core.Features.Files.Model;
 using Mantle.Core.Features.Player;
 using Microsoft.UI.Xaml;
@@ -303,7 +304,7 @@ internal sealed partial class FilesWindow
             _paneBody.Children.Add(Framed(img));
             return null;
         }
-        catch (Exception e) { Log($"preview: a picture did not decode ({e.GetType().Name})"); return "the image could not be decoded"; }
+        catch (Exception e) { Log($"preview: a picture did not decode ({e.GetType().Name})"); return FilesPreview.Lost(e) ?? "the image could not be decoded"; }
     }
 
     /// Windows' own PDF reader draws the pages, one after another, so the first is up at once.
@@ -339,7 +340,7 @@ internal sealed partial class FilesWindow
             Log($"preview: a PDF was not read past page {made} ({e.GetType().Name} {e.HResult:X8})");
             if (Late(run)) return null;
             if (made > 0) { _paneBody.Children.Add(Words("The rest of the PDF could not be read.", 12, "LvBarInk2", "files-pane-cut")); return null; }
-            return (uint)e.HResult == 0x8007052B ? "the PDF is locked with a password; open it in its app" : "the PDF could not be read";
+            return (uint)e.HResult == 0x8007052B ? "the PDF is locked with a password; open it in its app" : FilesPreview.Lost(e) ?? "the PDF could not be read";
         }
     }
 
@@ -386,7 +387,7 @@ internal sealed partial class FilesWindow
             _paneBody.Children.Add(all);
             return null;
         }
-        catch (Exception e) { Log($"preview: no player ({e.GetType().Name})"); if (Late(run)) return null; StopMedia(); return cannot; }
+        catch (Exception e) { Log($"preview: no player ({e.GetType().Name})"); if (Late(run)) return null; StopMedia(); return FilesPreview.Lost(e) ?? cannot; }
     }
 
     /// Play, the line to seek on, the time and the sound. Grey until the file is open. `told` logs what the player threw, `fail` puts the

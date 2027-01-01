@@ -156,6 +156,19 @@ public class FilesGrepTests
     }
 
     [Fact]
+    public void A_preview_whose_file_goes_away_says_so_and_a_format_fault_keeps_its_own_words()
+    {
+        static IOException Io(int code) => new("made up", unchecked((int)0x80070000) | code);
+        Assert.Equal("it cannot be read: " + FilesWords.Gone, FilesPreview.Lost(new FileNotFoundException()));
+        Assert.Equal("it cannot be read: " + FilesWords.Gone, FilesPreview.Lost(new DirectoryNotFoundException()));
+        Assert.Equal("it cannot be read: " + FilesWords.NoDrive, FilesPreview.Lost(Io(21)));
+        Assert.Equal("it cannot be read: " + FilesWords.Unreachable, FilesPreview.Lost(Io(53)));
+        Assert.Null(FilesPreview.Lost(new System.Runtime.InteropServices.COMException("made up", unchecked((int)0x88982F50))));   // a picture with no decoder
+        Assert.Null(FilesPreview.Lost(new System.Runtime.InteropServices.COMException("made up", unchecked((int)0x8007052B))));   // a PDF with a password
+        Assert.Null(FilesPreview.Lost(Io(32)));
+    }
+
+    [Fact]
     public void A_long_text_is_cut_without_a_broken_letter_at_the_end()
     {
         using var b = new FilesBox();
