@@ -160,7 +160,7 @@ public sealed class UsageStoreTests : IDisposable
     {
         Assert.Equal(30, ScreenTime.KeepDays);
         var st = new ScreenTime(Days);
-        foreach (long day in new[] { Days.Ms(new DateTime(2026, 10, 19, 9, 0, 0)), Days.Ms(new DateTime(2026, 10, 20, 9, 0, 0)), T(18, 9) }) { st.Apply(Fg("alpha.exe"), day); st.Cut(day + 60_000); }
+        foreach (long day in new[] { Days.Ms(new DateTime(2026, 10, 19, 9, 0, 0)), Days.Ms(new DateTime(2026, 10, 20, 9, 0, 0)), T(18, 9) }) { st.Apply(Fg("alpha.exe"), day); st.Apply(new("shell"), day + 60_000); }
         st.Prune(Now);
         Assert.Null(_s.SaveScreentime(st.Data));
         Assert.Equal(["2026-10-20", "2026-11-18"], _s.LoadScreentime().Days.Keys.Order());
