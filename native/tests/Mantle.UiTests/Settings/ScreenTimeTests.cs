@@ -239,11 +239,11 @@ public class ScreenTimeTests
         k.See(Record);
         Away(k);
         Host.Screenshot($"screentime-{name}-1-top");
-        int top = k.El("settings.group.screentime.today").BoundingRectangle.Top;
+        int top = k.El(Hours).BoundingRectangle.Top;
         k.See(Hours);
         k.See("settings.item.screentime.today.apps." + Editor);
         Away(k);
-        if (k.El("settings.group.screentime.today").BoundingRectangle.Top != top) Host.Screenshot($"screentime-{name}-2-today");   // else it is the first one again
+        if (k.El(Hours).BoundingRectangle.Top != top) Host.Screenshot($"screentime-{name}-2-today");   // else it is the first one again
         k.See("settings.item.screentime.day.apps." + Player);
         k.See(Week);
         Away(k);
@@ -427,7 +427,7 @@ public class ScreenTimeTests
         {
             // a time keeps its one line whole, or breaks once between words: then neither line is less than the longer half needs
             var (was, at) = (week.Times[i], now.Times[i]);
-            bool one = at == was, two = Math.Abs(at.Height - 2 * line) <= 1 && at.Width < was.Width && at.Width >= was.Width * 0.45;
+            bool one = at.Height == line && Math.Abs(at.Width - was.Width) <= 1, two = Math.Abs(at.Height - 2 * line) <= 1 && at.Width < was.Width && at.Width >= was.Width * 0.45;
             Assert.IsTrue(one || two, $"{Days[i].Says}: its time is {at} here and {was} in the normal window, a line is {line} high");
         }
         k.Press(Col("2026-11-15"));

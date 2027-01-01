@@ -949,6 +949,20 @@ public class UsageFeatureTests
     });
 
     [Fact]
+    public void Screentime_set_says_why_the_switch_was_not_saved_and_counts_nothing() => T(async u =>
+    {
+        u.InFront();
+        await u.Start();
+        u.R.Stores.Get(@"features\usage.json").FailWrites = "the disk is full";
+        Assert.Contains("the disk is full", Why(await u.Do("screentime.set", """{"on":true}""")));
+        u.Minutes(2);
+        var r = await u.Do("screentime.get");
+        Assert.Equal((false, 0L), ((bool)r["on"]!, Total(r)));
+        u.R.Stores.Get(@"features\usage.json").FailWrites = null;
+        Assert.Equal("""{"ok":true,"on":true}""", (await u.Do("screentime.set", """{"on":true}""")).ToJsonString());
+    });
+
+    [Fact]
     public void Screentime_clear_empties_the_file_and_the_app_in_front_starts_from_nothing() => T(async u =>
     {
         await u.Start(options: ("screentime", true));
@@ -963,6 +977,30 @@ public class UsageFeatureTests
         u.Minutes(1);
         var r = await u.Do("screentime.get");
         Assert.Equal((60L, Secret), (Total(r), Current(r)));
+    });
+
+    [Fact]
+    public void Screentime_clear_says_why_a_held_file_stayed_and_the_next_beats_empty_it_with_nothing_in_front() => T(async u =>
+    {
+        await u.Start(options: ("screentime", true));
+        u.Fg();
+        u.Minutes(6);
+        u.Event(u.Front);                                                           // the desktop: nothing is counted from here on
+        string Kept() => u.Files.Contains(ScreenFile) ? File.ReadAllText(Path.Combine(u.UsageDir, ScreenFile)) : "";
+        Assert.Contains(Secret, Kept());
+        using (u.Hold(ScreenFile)) {
+            string why = Why(await u.Do("screentime.clear"))!;
+            Assert.StartsWith("Screen time history was not fully deleted: " + ScreenFile + " (", why);
+            Assert.EndsWith("could not be removed; try Clear history again", why);
+            u.Minutes(6);                                                           // a beat while it is still held
+            Assert.Contains(Secret, Kept());
+            Assert.NotEmpty(Notes(await u.Do("screentime.get")));                   // and the page says it
+        }
+        u.Minutes(6);
+        Assert.DoesNotContain(Secret, Kept());
+        var r = await u.Do("screentime.get");
+        Assert.Equal(0, Total(r));
+        Assert.Empty(Notes(r));
     });
 
     [Fact]
