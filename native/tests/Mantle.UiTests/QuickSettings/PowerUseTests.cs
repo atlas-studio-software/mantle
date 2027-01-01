@@ -328,4 +328,72 @@ public class PowerUseTests
         HasFocus(w, "qs.power.tab.today", "the focus went nowhere when the question left");
         Host.Screenshot("qs-power-cleared-" + theme);
     }
+
+    /// Now reads every two seconds, Today once; nothing is read behind another tab, another view or a closed panel.
+    [TestMethod]
+    public void It_reads_only_while_it_is_looked_at_and_the_back_arrow_leads_back()
+    {
+        var (app, dir, w, h) = Open("power-reads-light", "light", Answers(("usage.state", [On]), ("usage.power.now", [NowReply("7800", 0.34)]),
+            ("usage.power.history:today", [TodayReply()])));
+        using var _ = app;
+        const string NowRead = "qs: test: a made-up answer for usage.power.now", TodayRead = "qs: test: a made-up answer for usage.power.history:today";
+        const string Opened = "qs: the Power use view opened";
+        int Nows() => FrameProbe.Count(dir, NowRead);
+        int Todays() => FrameProbe.Count(dir, TodayRead);
+        void ReadsNowAgain(int before, string why) => Assert.IsTrue(Host.Until(() => Nows() > before, 8000), $"{why} (still {before} reads of Now)");
+        void NoMoreNow(string where)
+        {
+            int had = Nows();
+            Thread.Sleep(5000);
+            Assert.AreEqual(had, Nows(), $"Now was read again {where}");
+        }
+
+        Enter(w, dir);
+        ReadsNowAgain(0, "the view opened on Now and did not read");
+        int first = Nows();
+        Thread.Sleep(7000);
+        var times = FrameProbe.Log(dir).Split('\n').Where(l => l.Contains(NowRead, StringComparison.Ordinal))
+            .Select(l => TimeSpan.ParseExact(l.AsSpan(0, 12), @"hh\:mm\:ss\.fff", System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        string all = string.Join(", ", times.Select(t => t.ToString(@"hh\:mm\:ss\.fff")));
+        Assert.IsTrue(times.Length >= first + 2, $"Now did not go on reading while it was looked at: {first} reads, 7 s later {times.Length} ({all})");
+        for (int i = 1; i < times.Length; i++)
+        {
+            double gap = (times[i] - times[i - 1]).TotalSeconds;
+            if (gap < 0) gap += 86400;   // over midnight
+            Assert.IsTrue(gap >= 1.9, $"two reads of Now came {gap:0.000} s apart ({all})");
+        }
+
+        Assert.AreEqual(0, Todays(), "Today was read before anyone looked at it");
+        Keyboard.Type(VirtualKeyShort.RIGHT);
+        HasFocus(w, "qs.power.tab.today", "Right did not lead to Today");
+        El(w, "qs.power.chart");
+        Assert.AreEqual(1, Todays(), "opening Today is not one read");
+        NoMoreNow("behind Today");
+        Assert.AreEqual(1, Todays(), "Today was read again although nobody asked");
+
+        int before = Nows();
+        Keyboard.Type(VirtualKeyShort.LEFT);
+        HasFocus(w, "qs.power.tab.now", "Left did not lead back to Now");
+        ReadsNowAgain(before, "back on Now, it did not read");
+
+        QsClick.Click(El(w, "qs.back"));
+        Has(dir, "qs: the Power use view closed (", "the back arrow did not leave the view");
+        El(w, "qs.power.row");
+        Gone(w, "qs.power.tabs", "the pane's tabs stayed after the back arrow");
+        Assert.IsTrue(FrameProbe.Showing(h), "the back arrow closed quick settings");
+        NoMoreNow("after the back arrow");
+        Assert.IsTrue(FrameProbe.Showing(h), "quick settings did not stay open after the back arrow");
+
+        before = Nows();
+        QsClick.Click(El(w, "qs.power.row"));
+        Assert.IsTrue(Host.Until(() => FrameProbe.Count(dir, Opened) == 2, 8000), "the row did not open the view a second time");
+        HasFocus(w, "qs.power.tab.now", "the second visit did not open on Now");
+        ReadsNowAgain(before, "the second visit did not read");
+
+        QsClick.Click(app.Find("bar.volume"));
+        Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(h), 5000), "a click on the bar's volume did not close quick settings");
+        NoMoreNow("with quick settings closed");
+        Assert.IsFalse(FrameProbe.Showing(h), "quick settings opened again by itself");
+        Assert.AreEqual(1, Todays(), "Today was read without being looked at");
+    }
 }
