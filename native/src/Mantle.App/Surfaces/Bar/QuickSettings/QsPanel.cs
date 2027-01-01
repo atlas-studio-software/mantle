@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Mantle.Core.Features.BarShell;
 using Mantle.Core.Features.PowerMode;
 using Mantle.Core.Features.QuickSettings;
+using Mantle.Core.Features.Usage;
 using Mantle.Core.Lifecycle;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -247,11 +248,13 @@ internal sealed partial class QsPanel
         _subs.Add(link.On<JsonElement>("powermode.state", e => _pmc.Take(Obj(e))));
         _subs.Add(link.On<JsonElement>(QsService.BtEvent, OnBtPush));
         _subs.Add(link.On<JsonElement>(QsService.TilesEvent, e => { if (Obj(e) is JsonObject s) { _xState = s; if (Open) Paint(); } }));
+        _subs.Add(link.On<JsonElement>(UsageFeature.ChangedEvent, _ => _ = AskPowerUse()));   // a switch of it was changed: the next opening is right
         _gm.Attach(link);
         _tb.Attach(link);
         _corners.Attach(link);
         _ = TilesRefresh();  // warmed at start (lib/features/qstiles.js reads 3 s after the helper is up)
         _ = Snapshot();      // warmed at start, so the first open draws real values in its first frame
+        _ = AskPowerUse();   // the same: the row "Power use" is there from the first opening on
         if (Open) _pmc.Open(); else _ = _pmc.ReadAsync();
         // lane native-r8-startup: the bar is up and clickable before the host thread hands over this road, so a click in
         // Mantle's first moments can open the panel with no road yet. Its open-time reads and its watch could not be made
@@ -261,7 +264,6 @@ internal sealed partial class QsPanel
             _ = _gm.Opened(_dark);
             _ = _tb.Opened(_dark);
             _ = _corners.Opened(_dark);
-            _ = AskPowerUse();
             _ = link.CallAsync("qs.watch", new JsonObject { ["on"] = true });
         }
     }
@@ -324,6 +326,7 @@ internal sealed partial class QsPanel
         _pmc.Close();
         _corners.Closed();
         Back("the panel closed", closing: true);
+        PowerUseClosed();
         if (_link != null) _ = _link.CallAsync("qs.watch", new JsonObject { ["on"] = false });
     }
 

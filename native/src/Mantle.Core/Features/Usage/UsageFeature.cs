@@ -27,6 +27,8 @@ public sealed partial class UsageFeature : IFeature
 {
     internal const long Period = 300_000, Late = 150_000, First = 15_000, FlushEvery = 300_000, NowFresh = 10_000, NowGap = 1_000, Day = 86_400_000;
     internal const int IconsMax = 64;
+    /// <summary>Pushed without content when the feature or one of its options was switched: whoever shows its state asks again.</summary>
+    public const string ChangedEvent = "usage.changed";
     internal const string
         Off = "Power use and screen time is off: turn it on in Mantle's tray menu",
         TooOld = "Mantle's helper program is older than this feature; restart Mantle",
@@ -199,7 +201,12 @@ public sealed partial class UsageFeature : IFeature
             s.TryGet("screentime", out var t) && t.ValueKind == JsonValueKind.True, (int)Math.Clamp(Math.Round(idle), 1, 60));
     }
 
-    void Changed() { var o = Read(); Post(() => { Apply(o); return Task.CompletedTask; }); }
+    void Changed()
+    {
+        var o = Read();
+        Post(() => { Apply(o); return Task.CompletedTask; });
+        _ctx.Broadcast(ChangedEvent, FeatureOptions.Parse("{}"));    // who asks now is answered after the step above
+    }
 
     void Start(Opts o)
     {

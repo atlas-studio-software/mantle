@@ -13,8 +13,8 @@ namespace Mantle.App.Surfaces.Bar.QuickSettings;
 
 /// <summary>
 /// The row "Power use" in quick settings and the view behind it. The row stands after "More settings" (the Electron look:
-/// after the corners row) while the feature is on, or says why that could not be checked (PowerUseView.Row, asked each time
-/// the panel opens). The view is the lists' own frame with <see cref="PowerUsePane"/> in place of the list. It reads only
+/// after the corners row) while the feature is on, or says why that could not be checked (PowerUseView.Row, asked at start,
+/// each time the panel opens, and when a switch of the feature was changed). The view is the lists' own frame with <see cref="PowerUsePane"/> in place of the list. It reads only
 /// while it is open, and not while the PC is locked or asleep. Ids: qs.power.row, and the pane's.
 /// </summary>
 internal sealed partial class QsPanel
@@ -25,6 +25,8 @@ internal sealed partial class QsPanel
     TextBlock? _puName, _puSub;
     Canvas? _puChev;
     bool _puBad, _puLocked, _puAsleep, _puHears;
+    bool _puKnown;                                       // an answer has been drawn: from then on the row neither comes nor goes while the panel is open
+    (bool Show, bool Bad, string Sub)? _puLater;         // the newest answer that would have made it come or go: drawn in Closed
 
     /// Last in the constructor: BuildIslands has put "More settings" in its place by then.
     void BuildPowerUse()
@@ -69,19 +71,39 @@ internal sealed partial class QsPanel
         Fill(_puChev, ChevR, "LgInk2");
     }
 
-    /// The panel opened: is the row to be there?
+    /// Is the row to be there? Asked when the host is up (so the first opening has it), when the panel opens and when a
+    /// switch was changed. An answer that makes the row come or go waits until the panel is closed: nothing in the open
+    /// panel moves under the pointer. Only when it was opened before any answer came is the first one drawn at once.
     async Task AskPowerUse()
     {
         if (_puRow == null || _puSub == null || _link == null) return;   // no road yet: Attach asks again
-        var (show, bad, sub) = PowerUseView.Row(await Call("usage.state"));
+        var said = PowerUseView.Row(await Call("usage.state"));
+        bool there = _puRow.Visibility == Visibility.Visible;
+        _puLater = Open && _puKnown && said.Show != there ? said : null;
+        if (_puLater == null) DrawPowerUseRow(said);
+    }
+
+    void DrawPowerUseRow((bool Show, bool Bad, string Sub) said)
+    {
+        if (_puRow == null || _puSub == null) return;
+        var (show, bad, sub) = said;
+        bool moved = show != (_puRow.Visibility == Visibility.Visible);
+        _puKnown = true;
         if (bad && !_puBad) _log("qs: power use: usage.state could not be read (the row says why)");
+        if (moved) _log("qs: power use: the row " + (show ? "is there now" : "is gone"));
         _puBad = bad;
         _puSub.Text = sub;
         AutomationProperties.SetHelpText(_puRow, sub);
         ToolTipService.SetToolTip(_puRow, sub);
         _puRow.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         PaintPowerUse();
-        Fit();
+        if (moved) Fit();   // only an open panel is fitted
+    }
+
+    /// The panel is closed: what had to wait is drawn for the next opening.
+    void PowerUseClosed()
+    {
+        if (_puLater is { } said) { _puLater = null; DrawPowerUseRow(said); }
     }
 
     /// Enter: the pane stands in place of the list, or the list again.
