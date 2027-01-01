@@ -283,6 +283,8 @@ goes to Google:
   history is kept in memory only
 - Google Calendar: the client file, the sign-in and a copy of your events
 - Task Manager's history of what each app used
+- the history of Power use and, if you turn it on, Screen time: see
+  [Screen time and power use](#screen-time-and-power-use)
 - results of ping tests, small preview pictures of files and clips, and which notifications you have
   seen
 - log files and a note about the last crash
@@ -296,6 +298,62 @@ Mantle, [Helm](https://github.com/atlas-studio-software/helm) and
 `%APPDATA%\look-sync`. With **Sync look with Helm and Quartz** on, Mantle writes the theme and
 look there. It also saves a picture of the wallpaper there each time that changes, and keeps the last
 three.
+
+### Screen time and power use
+
+Both came with the version after 0.2.1. **Screen time is off until you turn it on. Power use is on.**
+Turn Screen time on or off in Mantle Settings under **Screen time**. The switch for Power use is **Power
+use in quick settings**, in Mantle Settings under **Mantle**, in the card **Power use and screen time**.
+The switch at the top of that card, which is also in the tray menu under **Features**, stops both.
+
+**Screen time** records how long each app is in front. Until you turn it on, nothing is recorded.
+
+- **What is kept.** For each app: its program's file name (`code.exe`), the name written in that file
+  ("Visual Studio Code"), its icon, and the seconds it was in front each day. For each day also the
+  seconds per hour, of all apps together. Never the folder a program is in (that could include your
+  Windows user name) and never a window title. Two programs with the same file name share one row.
+- **What doesn't count.** Time while the PC is locked or asleep, or while you are away: no key or mouse
+  move for 5 minutes (you can change that), unless a video keeps the screen on.
+- **Where.** In one file on this PC: `%APPDATA%\mantle\usage\screentime.json`. If that file is damaged,
+  Mantle keeps it beside the new one as `screentime.json.bad`.
+- **How long.** 30 days, today included. Older days are deleted when Mantle starts and every 24 hours
+  while it runs, also with Screen time switched off. A damaged copy is deleted the same way, 30 days
+  after it was last written.
+- **Off and Clear history.** Switching it off stops recording at once and keeps the screen time already
+  recorded. **Clear history** deletes that at once: the file, its leftover copies, and the copy in
+  memory. If Screen time is on, it then starts again from nothing.
+
+**Power use** (in quick settings) stores one reading about every 5 minutes while the PC is awake, in
+`%APPDATA%\mantle\usage\power-<date>.jsonl`. It keeps today and the two days before; older files are
+deleted the same way as above.
+
+- **While Screen time is off**, a reading holds **totals only**: the time, the power of the whole PC (on
+  battery), the processor and the graphics, whether the PC was plugged in, and the battery's
+  percentage. No app name and no program file name is written. The **Now** tab shows which apps are
+  using power; that is worked out in memory and not written to disk. **Today** and **Last 24 h** show
+  the apps of that time as one row, "Apps and Windows", and say "Per-app history is kept only while
+  Screen time is on".
+- **While Screen time is on**, a reading also holds an estimate for up to 10 apps and Windows: the
+  program's file name, its name, its power and its share of the processor. No folders and no window
+  titles. These go after the same 3 days.
+- **Switching Screen time off** also deletes the per-app rows already stored, at once; the totals stay.
+- **Clear power history** (under Today and Last 24 h; it asks first) deletes every power file at once,
+  with any leftover copy, and the readings in memory.
+- **Switching Power use in quick settings off** stops measuring and deletes every power file the same
+  way. The switch for the whole feature only stops it: what is stored stays until its days are over.
+- A damaged line in a power file is deleted, not kept aside, because it could name apps.
+- Power history from an older Mantle that named apps without asking loses those names and keeps its
+  totals when Mantle starts.
+
+For both:
+
+- **Nothing leaves your PC.** Nothing of this is sent anywhere, and Mantle does not hand it to Helm or
+  Quartz. It is Mantle's own record: it does not read Windows' own app usage database.
+- **The log.** Neither feature writes an app's name, a program's file name or its folder to Mantle's log.
+- **Uninstalling keeps it.** The uninstaller leaves `%APPDATA%\mantle` in place; delete
+  `%APPDATA%\mantle\usage` yourself to remove this history.
+- If a file can't be deleted, for example because another program holds it, Mantle says so and tries
+  again later.
 
 ### The camera
 
@@ -329,53 +387,6 @@ npm run restore           # put Windows back when Mantle is not running
 ```
 
 To go back to 0.1.1 from the native version: uninstall Mantle, then run 0.1.1's `Mantle-Setup.exe`.
-
-### Screen time and power use, in the older version only
-
-The older version's code gained two features after 0.1.1 that were never in a release: Screen time and
-Power use. You get them only by running that code from a clone. The current Mantle has neither, and
-records nothing of the kind.
-
-**Screen time** (Mantle Settings > Screen time) records how long each app is in front. It is **off
-until you turn it on**; until then nothing is recorded.
-
-- **What is kept.** For each app: its program's file name (`code.exe`), its product name ("Visual
-  Studio Code") and its icon, and the seconds it was in front per day and per hour. Never the folder a
-  program is in (that would include your Windows user name) and never a window title. Time while the
-  PC is locked, asleep or idle doesn't count. Two programs with the same file name share one row.
-- **Where.** In one file on this PC: `%APPDATA%\mantle\usage\screentime.json`.
-- **How long.** 30 days. Older days are deleted automatically when Mantle starts and every 24 hours
-  after, even if you never open the page and even with screen time switched off.
-- **Off and Clear history.** Switching it off stops recording at once and keeps what is already
-  recorded. **Clear history** deletes it at once: the file, its leftover copies, and the copy in
-  memory.
-- **Nothing leaves your PC.** Nothing is sent anywhere and nothing is shared with other apps
-  (Helm and Quartz never see it). It is Mantle's own record: screen time does not read Windows' own
-  app usage database. Screen time writes no app names, file names or folders to Mantle's log.
-- **Uninstalling keeps it.** The uninstaller leaves Mantle's data folder in place; delete
-  `%APPDATA%\mantle\usage` yourself to remove it.
-
-**Power history** (quick settings > Power use) is **on by default**. Every 5 minutes it stores one
-reading in `%APPDATA%\mantle\usage\power-<date>.jsonl`, kept 3 days and deleted automatically the
-same way. It is never sent anywhere.
-
-- **While Screen time is off** (the default), a reading holds **totals only**: the battery draw, the
-  processor's and the graphics' power. No app names and no program file names are written. Which apps
-  are using power is shown live in the **Now** tab, worked out in memory and never written to disk.
-  **Today** and **Last 24 h** then show the totals, "Apps and Windows" as one row, and the line
-  "Per-app history is kept only while Screen time is on".
-- **While Screen time is on**, a reading also keeps an estimate of each app's share, with the program's
-  file name and product name only (no folders, no titles), under the same 3-day limit and the same
-  Clear. Today and Last 24 h show per-app rows only for the time Screen time was on.
-- **Switching Screen time off** deletes the per-app rows already stored at once; the totals stay.
-- **Clear power history** (under Today and Last 24 h; it asks first) deletes every power file at once,
-  with any leftover copy (`.tmp`, `.bad`), and the readings in memory.
-- **Switching Power use off** (**Power use in quick settings** in Mantle Settings, Power use and screen
-  time) stops measuring and deletes every power file the same way.
-- A damaged power line is deleted, not kept aside, because it could name apps.
-- **Updating from an earlier Mantle:** on the first start, power history written before this rule
-  loses its app names and keeps its totals; its leftover copies are deleted.
-- Uninstalling keeps the folder, as above.
 
 ## Build from source
 
