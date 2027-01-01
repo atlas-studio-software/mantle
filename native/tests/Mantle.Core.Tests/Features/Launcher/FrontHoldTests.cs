@@ -5,15 +5,26 @@ namespace Mantle.Core.Tests.Features.Launcher;
 
 public class FrontHoldTests
 {
-    static FrontSeen Seen(double ms = 90, FrontIs front = FrontIs.Other, UserAct act = UserAct.None, bool had = true, int asks = 0, bool full = false) => new(ms, front, act, had, asks, full);
+    static FrontSeen Seen(double ms = 90, FrontIs front = FrontIs.Other, UserAct act = UserAct.None, bool had = true, int asks = 0, bool full = false, double? lost = null) => new(ms, front, act, had, asks, full, lost ?? ms);
 
     [Fact]
     public void A_front_lost_right_after_the_open_with_nothing_done_is_asked_for_again_and_only_so_often()
     {
         for (int asks = 0; asks < FrontHold.MaxAsks; asks++) Assert.Equal(FrontDo.Ask, FrontHold.Decide(Seen(asks: asks)));
         Assert.Equal(FrontDo.Close, FrontHold.Decide(Seen(asks: FrontHold.MaxAsks)));   // an app that insists keeps the front
-        Assert.Equal(FrontDo.Ask, FrontHold.Decide(Seen(ms: FrontHold.HoldMs - 1)));
-        Assert.Equal(FrontDo.Close, FrontHold.Decide(Seen(ms: FrontHold.HoldMs)));   // later a lost front closes it, as ever
+        Assert.Equal(FrontDo.Ask, FrontHold.Decide(Seen(ms: FrontHold.HoldMs - 1, lost: 90)));
+        Assert.Equal(FrontDo.Close, FrontHold.Decide(Seen(ms: FrontHold.HoldMs, lost: 90)));   // later a lost front closes it, as ever
+    }
+
+    [Fact]
+    public void A_front_lost_later_than_an_app_takes_it_back_is_the_users_wish_also_with_no_key_seen()
+    {
+        Assert.Equal(FrontDo.Ask, FrontHold.Decide(Seen(ms: 399)));
+        Assert.Equal(FrontDo.Close, FrontHold.Decide(Seen(ms: 400)));
+        Assert.Equal(FrontDo.Close, FrontHold.Decide(Seen(ms: 748)));                     // a click whose button something else had read
+        Assert.Equal(FrontDo.Ask, FrontHold.Decide(Seen(ms: 450, lost: 399, asks: 1)));   // it is when it was lost that counts, not when it is looked at
+        Assert.Equal(FrontDo.Ask, FrontHold.Decide(Seen(ms: 900, had: false)));           // one that never had the front lost nothing
+        Assert.Equal(FrontDo.LookAgain, FrontHold.Decide(Seen(ms: 700, act: UserAct.WinKey)));   // a second tap still closes it by itself
     }
 
     [Fact]
@@ -53,7 +64,7 @@ public class FrontHoldTests
     {
         Assert.Equal(FrontDo.Keep, FrontHold.Decide(Seen(front: FrontIs.Ours, act: UserAct.Click)));
         Assert.Equal(FrontDo.LookAgain, FrontHold.Decide(Seen(front: FrontIs.Nobody)));
-        Assert.Equal(FrontDo.Ask, FrontHold.Decide(Seen(ms: FrontHold.HoldMs / 2, front: FrontIs.Nobody)));
+        Assert.Equal(FrontDo.Ask, FrontHold.Decide(Seen(ms: FrontHold.HoldMs / 2, front: FrontIs.Nobody, lost: 90)));
         Assert.Equal(FrontDo.Close, FrontHold.Decide(Seen(front: FrontIs.Mantle)));   // another panel of Mantle's took its place
         Assert.Equal(FrontDo.Ask, FrontHold.Decide(Seen(front: FrontIs.Mantle, had: false)));   // opened over one of Mantle's own windows
     }

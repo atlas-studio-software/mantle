@@ -26,17 +26,21 @@ public enum FrontDo
 /// <param name="HadIt">the launcher was in front at some moment of this open</param>
 /// <param name="Asks">how often this rule has asked for the front in this open</param>
 /// <param name="FullScreen">a game or an app without a frame fills the screen in front</param>
-public readonly record struct FrontSeen(double SinceOpenMs, FrontIs Front, UserAct Act, bool HadIt, int Asks, bool FullScreen = false);
+/// <param name="LostMs">when it lost the front it had, since the open</param>
+public readonly record struct FrontSeen(double SinceOpenMs, FrontIs Front, UserAct Act, bool HadIt, int Asks, bool FullScreen = false, double LostMs = 0);
 
 /// <summary>
 /// The first second after a key opened the launcher. The app that was in front can take the front back by itself, or Windows
 /// can refuse it to the launcher; neither is the user's wish, so the launcher stays up and asks again, a few times in a
 /// limited time. Anything the user did since the open (a click elsewhere, Alt+Tab, the Win key, Esc) makes a lost front
-/// his wish at once. After the limits a lost front closes it, so an app that really puts a window in front keeps it. PURE.
+/// his wish at once, and so does losing it later than an app takes it back by itself: a click can go unseen when something else
+/// read the button first. After the limits a lost front closes it, so an app that really puts a window in front keeps it. PURE.
 /// </summary>
 public static class FrontHold
 {
     public const int HoldMs = 1000, MaxAsks = 4, GraceMs = 25, SettleMs = 50;
+    /// An app that takes the front back by itself does it at once (seen: 20-150 ms after the open).
+    public const int TakenBackMs = 400;
     /// Over a full-screen app it is one ask, at the time it always was: never fight a game.
     public const int FullScreenAsks = 1, FullScreenFirstMs = 80, FullScreenSettleMs = 120;
 
@@ -45,6 +49,7 @@ public static class FrontHold
         if (s.Front == FrontIs.Ours) return FrontDo.Keep;
         bool inTime = s.SinceOpenMs < HoldMs;
         if (s.Act != UserAct.None) return s.Act == UserAct.WinKey && inTime ? FrontDo.LookAgain : FrontDo.Close;
+        if (s.HadIt && s.LostMs >= TakenBackMs) return FrontDo.Close;
         if (s.Front == FrontIs.Mantle && s.HadIt) return FrontDo.Close;      // another panel of Mantle's took its place
         if (!inTime) return End(s);
         if (s.FullScreen) return s.HadIt ? FrontDo.Close : s.Asks < FullScreenAsks ? FrontDo.Ask : FrontDo.SayNoKeyboard;

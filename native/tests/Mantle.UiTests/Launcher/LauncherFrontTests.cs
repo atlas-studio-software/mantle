@@ -234,7 +234,8 @@ public class LauncherFrontTests
         foreach (int at in new[] { 0, 50, 700 })
         {
             Way("a click elsewhere", at, () => { mouse_event(2, 0, 0, 0, 0); Thread.Sleep(20); mouse_event(4, 0, 0, 0, 0); });
-            Way("Esc", at, () => MarkedKeys.Tap(MarkedKeys.Escape));
+            // Esc not at 0: the window is there ~25 ms after the Win key, and two presses of one hand are further apart than that
+            Way("Esc", Math.Max(at, 40), () => MarkedKeys.Tap(MarkedKeys.Escape));
             Way("a second tap", at, () => MarkedKeys.Tap(MarkedKeys.LWin));
         }
         using (var other = new Host.Fixture("Alpha", 300, 200, exe: Host.Fixture.Native))

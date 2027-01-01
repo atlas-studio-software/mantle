@@ -27,6 +27,7 @@ internal sealed partial class LauncherSurface
     bool _had, _full, _lost, _keysDue;                                    // this open: it was in front; a full-screen app was; the front was lost; the line is to take the keys
     int _asks;                                                            // how often it asked again in this open
     double _watchMs;                                                      // who is in front is looked at until then (ms since the open)
+    double _lostMs = -1;                                                  // when it lost the front it had (ms since the open); -1 = it has not
     string? _how;                                                         // Windows' answer to the last of them
     Task<(Focus.Asked Got, bool Had)>? _front;                            // the ask that is out, one at a time
     readonly bool[] _pressed = new bool[0xFF], _heldAtOpen = new bool[0xFF];   // by virtual key; only ever read as "did the user do something"
@@ -42,7 +43,7 @@ internal sealed partial class LauncherSurface
         if (fg != IntPtr.Zero) Win32.GetWindowThreadProcessId(fg, out pid);
         _kbPrev = pid == (uint)Environment.ProcessId ? IntPtr.Zero : fg;
         _had = _lost = _clicked = false;
-        _asks = 0; _how = null;
+        _asks = 0; _how = null; _lostMs = -1;
         _full = FullScreen(fg);
         ReadKeys(opening: true);
         return _refused = _answers != null && Faked("keyboard") is { } k && !Bool(k, "ok");
@@ -87,11 +88,13 @@ internal sealed partial class LauncherSurface
             if (_lost) _ctx.Log.Line($"in front again {ms:0} ms after the open: it stays");
             if (_lost || _keysDue) LineTakesKeys(_lost ? "the front came back" : "the first look after the show");
             _lost = _keysDue = false;
+            _lostMs = -1;
             if (ms < _watchMs) LookIn(FrontHold.SettleMs);
             return;
         }
         _full |= front == FrontIs.Other && FullScreen(fg);
-        var seen = new FrontSeen(ms, front, FrontHold.Act(_clicked, _pressed), _had, _asks, _full);
+        if (_had && _lostMs < 0) _lostMs = ms;
+        var seen = new FrontSeen(ms, front, FrontHold.Act(_clicked, _pressed), _had, _asks, _full, _lostMs);
         var what = FrontHold.Decide(seen);
         // an ask that is out has not been answered yet, and a full-screen app is not asked before its time
         if (what is FrontDo.Ask or FrontDo.SayNoKeyboard && ms < FrontHold.HoldMs && (_front is { IsCompleted: false } || (_full && ms < FrontHold.FullScreenFirstMs))) what = FrontDo.LookAgain;
@@ -137,6 +140,7 @@ internal sealed partial class LauncherSurface
             _how = got.How;
             _ctx.Log.Line($"asked for the front again, answered {OpenForMs:0} ms after the open: {got.How}");
             if (!ours) return;                                             // the next look says what now
+            _lostMs = -1;
             Mantle.App.Shell.Windowing.KeysHome.Raised(_hwnd);
             LineTakesKeys("an ask for the front");                         // in this turn: the next key already finds the line
         }
@@ -230,6 +234,7 @@ internal sealed partial class LauncherSurface
         double ms = OpenForMs;
         _ctx.Log.Line($"the front was lost {ms:0} ms after the open");
         _lost = true;
+        _lostMs = ms;
         _watchMs = Math.Max(_watchMs, ms + AfterLossMs);
         if (Whose(Win32.GetForegroundWindow()) == FrontIs.Other) { Look(); return; }
         long open = _openTs;
