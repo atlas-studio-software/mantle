@@ -24,8 +24,8 @@ internal static class BarFollow
     static readonly BannerGlide Glide = new(BannerGlide.Sampled(BarWindow.SpringCurve), BarMotion.Now?.Up ?? false);
     static readonly List<BarFollower> Shown = new();
     static DispatcherQueueTimerHandle? _hold;
-    static double _wentAt, _poppedAt = double.NegativeInfinity;
-    static bool _drawing, _reduced;
+    static double _poppedAt = double.NegativeInfinity;
+    static bool _drawing;
 
     static BarFollow() { BarMotion.Moving += Moves; BarMotion.Placed += Placed; BarMotion.Popped += Popped; }
 
@@ -61,9 +61,7 @@ internal static class BarFollow
 
     static void Moves(bool up, int ms)
     {
-        _reduced = LevitateMotion.Reduced();
-        _wentAt = Now;
-        Glide.Go(up, ms, _wentAt, _reduced);
+        Glide.Go(up, ms, Now, LevitateMotion.Reduced());
         Stop();
         Step(false);
         Run();
@@ -81,17 +79,17 @@ internal static class BarFollow
     {
         Slides = !LevitateMotion.Reduced();
         try { Step(true); } finally { bool on = Slides; Slides = false; if (on) _poppedAt = Now; }
-        if (!Glide.Moving(Now)) _reduced = false;
         Run();
     }
 
     static void Run()
     {
         if (Shown.Count == 0 || !Moving) return;
-        if (_reduced)
+        if (Glide.Steps && Glide.Moving(Now))
         {
-            // one step, once the bar has faded; nothing runs until then
-            _hold ??= new DispatcherQueueTimerHandle(DispatcherQueue.GetForCurrentThread(), (int)Math.Ceiling(_wentAt + Glide.Ms - Now) + 1, () => { _hold = null; Step(false); });
+            // one step, once the bar has faded; nothing runs until then. The timer ends the hold itself: it may fire a hair
+            // before the clock says so, and what follows would then be told "still held" and never again
+            _hold ??= new DispatcherQueueTimerHandle(DispatcherQueue.GetForCurrentThread(), Glide.Left(Now), () => { _hold = null; Glide.Go(Glide.Up, 0, Now, false); Step(false); Run(); });
             return;
         }
         if (_drawing) return;

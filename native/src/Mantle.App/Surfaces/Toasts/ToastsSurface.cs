@@ -262,10 +262,12 @@ internal sealed class ToastsSurface : ISurface
             want.Add(it.El);
             if (!it.Shown && !it.Leaving) fresh.Add(it);
         }
+        bool moves = _glide.Moving(Now);
         bool held = !want.SequenceEqual(_stack.Children.OfType<FrameworkElement>()) && Slide(want);
         foreach (var it in fresh) { it.Shown = true; Enter(it, held ? DrawnMs : 0); Arm(it); }
         if (raise && pick.On.Count > 0 && _heldWhy == null) { Layout(); if (_heldWhy == null) Reveal(); }   // held back: Place brings them when there is room
         Layout();
+        Ride(moves);
         foreach (var it in _items) if (it.Shown && !it.Leaving && _visible) it.Glass?.Up(_dark);   // lined up where the stack put it
         WatchEsc();
         Tell();
@@ -622,17 +624,23 @@ internal sealed class ToastsSurface : ISurface
     /// The bar starts to come or go. No banner up: only the height is kept, so one that comes meanwhile starts from it.
     void BarMoves(bool up, int ms)
     {
-        bool reduced = Reduced();
-        _glide.Go(up, ms, Now, reduced);
+        _glide.Go(up, ms, Now, Reduced());
         _drop?.Dispose(); _drop = null;
         if (_win == null || !(_visible || _heldWhy != null)) return;
-        bool moves = _glide.Moving(Now);   // asked before the layout: a slow one may outlast the hold, and has then drawn them held
+        bool moves = _glide.Moving(Now);
         Layout();
-        if (!moves) return;
+        Ride(moves);
+    }
+
+    /// What is up goes the rest of the way with the bar, also a banner that came after the bar had started.
+    /// <paramref name="moves"/>: asked before the layout: a slow one may outlast the hold, and has then drawn them held.
+    void Ride(bool moves)
+    {
+        if (!moves || !(_visible || _heldWhy != null)) return;
+        if (!_glide.Steps) { Draw(); return; }
         // reduced motion: one step, once the bar has faded; nothing runs until then. The timer ends the hold itself: it may fire
         // a hair before the clock says so, and a layout that still finds them held is the last one
-        if (reduced) { _drop = new DispatcherQueueTimerHandle(_ctx.Dispatcher, _glide.Ms, () => { _drop = null; _glide.Go(_glide.Up, 0, Now, false); Layout(); }); return; }
-        Draw();
+        _drop ??= new DispatcherQueueTimerHandle(_ctx.Dispatcher, _glide.Left(Now), () => { _drop = null; _glide.Go(_glide.Up, 0, Now, false); Layout(); });
     }
 
     /// The bar was measured again, made or closed.

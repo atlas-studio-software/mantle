@@ -156,7 +156,11 @@ public class BarFollowTests
         double early = 1000 + g.Ms - 1;
         Assert.True(g.Moving(early));
         Assert.Equal(1, g.At(early));                                                        // still held over the bar
+        Assert.True(g.Steps);
+        Assert.Equal(200, g.Left(1000 + g.Ms - 200));                                        // one that comes meanwhile waits only for the rest
+        Assert.Equal(1, g.Left(5000));
         g.Go(g.Up, 0, early, false);
+        Assert.False(g.Steps);
         Assert.False(g.Moving(early));
         Assert.Equal(0, g.At(early));
         Assert.False(g.Up);

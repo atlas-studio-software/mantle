@@ -36,6 +36,10 @@ public sealed class BannerGlide
 
     public bool Up => _to == 1;
     public int Ms => _ms;
+    /// Windows' animations were off when it started: it stands where it was, then goes the whole way in one step.
+    public bool Steps => _step;
+    /// What is left of it (ms, never under 1): when that one step is due.
+    public int Left(double now) => Math.Max(1, (int)Math.Ceiling(_t0 + _ms - now));
 
     /// The bar starts to come or go; <paramref name="barMs"/> is how long it takes (0: it is simply there).
     public void Go(bool up, int barMs, double now, bool reduced)
