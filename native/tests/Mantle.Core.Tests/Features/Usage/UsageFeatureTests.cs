@@ -74,6 +74,9 @@ public class UsageFeatureTests
         public void Fg(string file = Secret, int pid = 200, string desc = Product) => Event(new JsonObject {
             ["kind"] = "fg", ["hwnd"] = 77, ["pid"] = pid, ["file"] = file, ["path"] = Folder + file, ["desc"] = desc, ["cls"] = Title, ["title"] = Title }.ToJsonString());
         public void Minutes(double m) => Time.AdvanceMs(m * 60_000);
+        /// What the helper says is in front when it is asked, and since when nobody touched a key or the mouse.
+        public void InFront(string file = Secret, int pid = 200, string desc = Product, double idleMin = 0) => Front = new JsonObject {
+            ["kind"] = "fg", ["hwnd"] = 77, ["pid"] = pid, ["file"] = file, ["path"] = Folder + file, ["desc"] = desc, ["idleMs"] = idleMin * 60_000 }.ToJsonString();
         public void Helper(string verb, PlatformOutcome outcome, string error) => R.Platform.Handle(verb, _ => PlatformReply.Fail(outcome, error));
 
         public async Task Option(string key, JsonNode value)
@@ -332,5 +335,148 @@ public class UsageFeatureTests
         Assert.Equal("off", u.Watches[^1]);
         u.Minutes(60 * 24);
         Assert.Equal(n + 1, u.Watches.Length);
+    });
+
+    // ---- 2. counting ------------------------------------------------------------------------------------------------------------
+
+    const string Other = "zz-secret-other.exe";
+    static long Total(JsonObject get) => (long)get["today"]!["totalSec"]!;
+    static string? Current(JsonObject get) => (string?)get["current"]?["key"];
+    static string? Paused(JsonObject get) => (string?)get["paused"];
+
+    [Fact]
+    public void The_app_in_front_counts_and_the_one_after_it_takes_over() => T(async u =>
+    {
+        await u.Start(options: ("screentime", true));
+        u.Fg();
+        u.Minutes(4);
+        u.Fg(Other, 300, "Zz Secret Other");
+        u.Minutes(6);
+        var get = await u.Do("screentime.get");
+        Assert.Equal((240L, 360L, 600L, Other), (Seconds(get, Secret), Seconds(get, Other), Total(get), Current(get)));
+        u.Fg();
+        u.Minutes(1);
+        u.Event("""{"kind":"shell"}""");                                           // the desktop: nobody's time
+        u.Minutes(9);
+        get = await u.Do("screentime.get");
+        Assert.Equal((300L, 360L, 660L, null), (Seconds(get, Secret), Seconds(get, Other), Total(get), Current(get)));
+        Assert.Equal([Other, Secret], get["today"]!["apps"]!.AsArray().Select(a => (string)a!["key"]!));
+    });
+
+    [Fact]
+    public void What_is_in_front_when_it_is_switched_on_counts_from_that_moment() => T(async u =>
+    {
+        u.InFront();
+        await u.Start();
+        u.Minutes(20);
+        await u.Option("screentime", true);
+        u.Minutes(3);
+        Assert.Equal(180, Seconds(await u.Do("screentime.get"), Secret));
+    });
+
+    [Fact]
+    public void Locked_nothing_counts_and_the_unlock_goes_on_with_what_is_in_front_then() => T(async u =>
+    {
+        await u.Start(options: ("screentime", true));
+        u.Fg();
+        u.Minutes(4);
+        u.Event("""{"kind":"lock"}""");
+        u.Fg(Other, 300);                                                           // a window that comes up behind the lock screen
+        u.Minutes(45);
+        var get = await u.Do("screentime.get");
+        Assert.Equal(("locked", 240L, 240L), (Paused(get), Seconds(get, Secret), Total(get)));
+        u.InFront(Other, 300);
+        u.Event("""{"kind":"unlock"}""");
+        u.Minutes(2);
+        get = await u.Do("screentime.get");
+        Assert.Equal((null, 240L, 120L), (Paused(get), Seconds(get, Secret), Seconds(get, Other)));
+    });
+
+    [Fact]
+    public void Asleep_nothing_counts_and_the_wake_up_goes_on() => T(async u =>
+    {
+        await u.Start(options: ("screentime", true));
+        u.InFront();
+        u.Fg();
+        u.Minutes(7);
+        u.Event("""{"kind":"suspend"}""");
+        u.Clock.Off += TimeSpan.FromHours(3);
+        Assert.Equal("asleep", Paused(await u.Do("screentime.get")));
+        u.Event("""{"kind":"resume"}""");
+        Assert.Equal(420, Total(await u.Do("screentime.get")));
+        u.Minutes(5);
+        var get = await u.Do("screentime.get");
+        Assert.Equal((null, 720L, 720L), (Paused(get), Seconds(get, Secret), Total(get)));
+    });
+
+    [Fact]
+    public void Away_from_the_keys_the_wait_itself_is_taken_back_and_a_key_goes_on() => T(async u =>
+    {
+        await u.Start(options: ("screentime", true));
+        u.Fg();
+        u.Minutes(12);
+        u.Event("""{"kind":"idle","idleMs":300000}""");
+        u.Minutes(30);
+        var get = await u.Do("screentime.get");
+        Assert.Equal(("idle", 420L), (Paused(get), Total(get)));
+        u.Event("""{"kind":"active","agoMs":0}""");
+        u.Minutes(3);
+        get = await u.Do("screentime.get");
+        Assert.Equal((null, 600L), (Paused(get), Seconds(get, Secret)));
+    });
+
+    [Fact]
+    public void A_video_without_a_key_goes_on_counting() => T(async u =>
+    {
+        // the helper says "idle" only when nothing keeps the screen on, so here it says nothing at all
+        await u.Start(options: ("screentime", true));
+        u.Fg();
+        u.Minutes(90);
+        var get = await u.Do("screentime.get");
+        Assert.Equal((null, 5400L), (Paused(get), Seconds(get, Secret)));
+        u.Event("""{"kind":"idle","idleMs":300000}""");                            // the video ended, and five minutes later nobody is there
+        Assert.Equal(5100, Seconds(await u.Do("screentime.get"), Secret));
+    });
+
+    [Fact]
+    public void Nobody_there_when_it_asks_counts_nothing() => T(async u =>
+    {
+        u.InFront(idleMin: 25);
+        await u.Start(options: ("screentime", true));
+        u.Minutes(10);
+        var get = await u.Do("screentime.get");
+        Assert.Equal(("idle", 0L), (Paused(get), Total(get)));
+    });
+
+    [Theory]
+    [InlineData(true, false, 180)]                                                  // Settings, Files: a window one works in
+    [InlineData(false, true, 0)]                                                    // the bar
+    [InlineData(true, true, 0)]                                                     // a pop-up: it lies over the app and takes the keys
+    [InlineData(null, null, 0)]                                                     // a window of Mantle's nobody knows
+    public void Mantles_own_windows_count_as_Mantle_its_bar_and_pop_ups_as_the_shell(bool? focusable, bool? onTop, int seconds) => T(async u =>
+    {
+        if (focusable is { } f && onTop is { } t) u.Mine["77"] = new("77", f, t);
+        await u.Start(options: ("screentime", true));
+        u.Fg();
+        u.Minutes(2);
+        u.Fg("MantleNative.exe", Own, "Mantle");
+        u.Minutes(3);
+        var get = await u.Do("screentime.get");
+        Assert.Equal((120L, 120L + seconds), (Seconds(get, Secret), Total(get)));
+        Assert.Equal(seconds > 0 ? "Mantle" : null, (string?)get["current"]?["name"]);
+    });
+
+    [Fact]
+    public void At_midnight_the_time_is_split_over_the_two_days() => T(async u =>
+    {
+        var now = u.Clock.GetUtcNow();
+        u.Clock.Off = new DateTimeOffset(2026, 11, 7, 23, 50, 0, TimeSpan.Zero) - now;
+        await u.Start(options: ("screentime", true));
+        u.Fg();
+        u.Minutes(25);
+        var get = await u.Do("screentime.get");
+        Assert.Equal(("2026-11-08", 900L), ((string?)get["today"]!["date"], Seconds(get, Secret)));
+        var before = get["days"]!.AsArray().Single(d => (string?)d!["date"] == "2026-11-07")!;
+        Assert.Equal(600, (long)before["totalSec"]!);
     });
 }
